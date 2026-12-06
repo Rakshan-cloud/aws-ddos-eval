@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import statistics
 from pathlib import Path
 
@@ -46,7 +47,12 @@ def pct(values: list[float], q: float) -> float | None:
     if not values:
         return None
     s = sorted(values)
-    return s[min(len(s) - 1, int(len(s) * q / 100))]
+    # Nearest rank is ceil(q/100 * n), counted from 1. The earlier form,
+    # s[int(n * q / 100)], took the rank above it: for n = 600 it returned
+    # the 301st value as p50 and the 595th as p99, inflating every percentile
+    # and the sparse p99 tail most of all.
+    rank = max(1, math.ceil(len(s) * q / 100))
+    return s[rank - 1]
 
 
 def load_records(run_id: str, role: str) -> tuple[dict | None, list[dict]]:

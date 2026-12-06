@@ -45,6 +45,9 @@ SHADE = {"C1": "#d9d9d9", "C2": "#bdbdbd", "C3": "#969696",
          "C4": "#636363", "C5": "#252525"}
 HATCH = {"C1": "", "C2": "//", "C3": "..", "C4": "xx", "C5": "\\\\"}
 
+# Configurations with no web ACL: their M1 is zero by definition, not measured.
+NO_WEB_ACL = {"C1", "C2"}
+
 # The CDF needs lines that stay distinct in greyscale, so shade alone is not
 # enough -- five greys at similar luminance are indistinguishable in print.
 LINE_COLOR = {"C1": "#000000", "C2": "#777777", "C3": "#000000",
@@ -76,7 +79,17 @@ def load_runs() -> list[dict]:
 # ------------------------------------------------------------------ fig 1 --
 
 def fig_blocked_ratio(runs):
-    fig, axes = plt.subplots(1, 3, figsize=(10, 3.4), sharey=True)
+    """M1 per configuration, with the two kinds of zero drawn differently.
+
+    Methodology distinguishes a zero by definition (C1 and C2: no web ACL is
+    attached, so nothing exists that could block) from a measured zero (the
+    WAF inspected every attacker request and allowed all of them). An earlier
+    version drew both as the same empty bar with a dot on the axis, which a
+    reader cannot tell apart and which makes C1/C2 look like a WAF that
+    failed. Here a zero by definition is a grey "no WAF" note with no bar or
+    data point, and a measured zero carries a "0" label on the axis.
+    """
+    fig, axes = plt.subplots(1, 3, figsize=(10, 3.6), sharey=True)
     for ax, scen in zip(axes, SCENARIOS):
         for i, cfg in enumerate(CONFIGS):
             vals = [r["M1_blocked_ratio"] for r in runs
@@ -84,22 +97,35 @@ def fig_blocked_ratio(runs):
                     and r["M1_blocked_ratio"] is not None]
             if not vals:
                 continue
+            if cfg in NO_WEB_ACL:
+                # No bar and no data point: there is no protection to measure.
+                ax.text(i, 0.02, "no\nWAF", ha="center", va="bottom",
+                        fontsize=7, color="#888888", style="italic")
+                continue
             med = float(np.median(vals))
             ax.bar(i, med, color=SHADE[cfg], hatch=HATCH[cfg],
-                   edgecolor="black", linewidth=0.6, width=0.68)
+                   edgecolor="black", linewidth=0.6, width=0.68, zorder=2)
             # The three replications themselves, not an error bar.
             ax.plot([i] * len(vals), vals, "o", color="white",
                     markeredgecolor="black", markersize=3.5,
                     markeredgewidth=0.6, zorder=3)
+            label = "0" if med == 0 else f"{med:.2f}"
+            ax.text(i, med + 0.03, label, ha="center", va="bottom",
+                    fontsize=7.5, fontweight="bold")
         ax.set_xticks(range(len(CONFIGS)))
         ax.set_xticklabels(CONFIGS)
-        ax.set_ylim(-0.04, 1.08)
+        ax.set_xlim(-0.6, len(CONFIGS) - 0.4)
+        ax.set_ylim(-0.04, 1.16)
         ax.set_title(SCEN_TITLE[scen])
+        ax.set_axisbelow(True)
     axes[0].set_ylabel("blocked-request ratio (M1)")
     fig.suptitle("Blocked-request ratio by configuration and attack class",
                  y=1.04, fontsize=11)
-    fig.text(0.5, -0.09, "Bars are medians of three replications; "
-             "white dots are the individual runs.", ha="center", fontsize=8,
+    fig.text(0.5, -0.11, "Bars are medians of three replications; white dots "
+             "are the individual runs. \"0\": a measured zero, the WAF inspected every "
+             "attacker request and blocked none.\n\"no WAF\": C1 and C2 have no "
+             "web ACL attached, so their zero is by definition, not a "
+             "measurement of a protection.", ha="center", fontsize=7.5,
              color="#555555")
     save(fig, "fig1-blocked-ratio")
 
@@ -194,7 +220,9 @@ def fig_cost_effectiveness(runs):
         # the same point. Labels are stacked rather than overprinted -- two
         # configurations sharing a coordinate is a result, not a collision to
         # hide.
-        seen: dict[tuple[float, float], int] = {}
+        # C1 and C2 have no web ACL: their point is drawn hollow and labelled
+        # once as "C1, C2 (no WAF)", so it is not read as a protection that
+        # was paid for and failed. Measured points are filled.
         for cfg in CONFIGS:
             vals = [r["M1_blocked_ratio"] for r in runs
                     if r["configuration"] == cfg and r["scenario"] == scen
@@ -204,13 +232,19 @@ def fig_cost_effectiveness(runs):
             if not vals or cost is None:
                 continue
             y = float(np.median(vals))
+            if cfg in NO_WEB_ACL:
+                if cfg == "C1":
+                    ax.scatter(cost, y, s=90, facecolor="white",
+                               edgecolor="#888888", linewidth=0.9,
+                               linestyle="--", zorder=3)
+                    ax.annotate("C1, C2 (no WAF)", (cost, y),
+                                textcoords="offset points", xytext=(8, 6),
+                                fontsize=8, color="#666666")
+                continue
             ax.scatter(cost, y, s=90, color=SHADE[cfg],
                        edgecolor="black", linewidth=0.7, zorder=3)
-            k = (round(cost, 2), round(y, 4))
-            offset = seen.get(k, 0)
-            seen[k] = offset + 1
-            ax.annotate(cfg, (cost, y), textcoords="offset points",
-                        xytext=(8, 4 + offset * 11), fontsize=9)
+            ax.annotate(f"{cfg}  ({y:.2f})", (cost, y),
+                        textcoords="offset points", xytext=(8, 6), fontsize=9)
         ax.set_xlabel("protection cost (USD/month at 10M requests)")
         ax.set_title(title)
         ax.set_xlim(-2, 37)
