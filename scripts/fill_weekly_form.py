@@ -103,6 +103,8 @@ def main():
     ap.add_argument("--summary", required=True,
                     help="text file; blank lines separate paragraphs")
     ap.add_argument("--template", default=str(TEMPLATE))
+    ap.add_argument("--week-commencing", default="",
+                    help='e.g. "Monday 21 September 2026"; left blank if omitted')
     ap.add_argument("--out", default=str(
         Path.home() / "Downloads" / "MSc CC - Weekly Progress Monitoring - Deekonda Rakshan.docx"))
     a = ap.parse_args()
@@ -133,7 +135,11 @@ def main():
 
     # --- strip the placeholder rule ----------------------------------------
     i = find_para(paras, "Week Commencing")
-    new, made = fill_blanks(paras[i], [""])
+    # The label run ends at the colon with no trailing space, so add one.
+    new, made = fill_blanks(paras[i], [f" {a.week_commencing}" if a.week_commencing else ""])
+    # The run needs xml:space="preserve" or Word drops the leading space.
+    if a.week_commencing:
+        new = new.replace("<w:t>", '<w:t xml:space="preserve">')
     if made != 1:
         sys.exit("the Week Commencing rule was not where it was expected")
     x = x.replace(paras[i], new, 1)
@@ -180,7 +186,7 @@ def main():
 
     print(f"filled {len(paragraphs)} paragraph(s) into the answer box")
     print(f"  student details set: {NAME}, {SID}")
-    print("  Week Commencing rule removed, instruction paragraph removed")
+    print(f"  Week Commencing: {a.week_commencing or '(left blank)'}; instruction paragraph removed")
     print("  Supervisor Feedback left empty")
     print(f"  -> {out}")
 
